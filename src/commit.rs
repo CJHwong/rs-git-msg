@@ -45,44 +45,58 @@ impl<T: AiProvider> CommitMessageGenerator<T> {
         branch_name: &str,
         count: u8,
         additional_instructions: Option<&str>,
-        last_commit_titles: &[String], // <-- new parameter
+        last_commit_titles: &[String],
     ) -> String {
-        let mut prompt = format!(
-            "Generate {count} alternative commit message(s) for the following changes. Each message should describe the same change, but use a different tone, style, or wording. Do not split the changes into separate messages.\n\n"
-        );
+        let msg_word = if count == 1 {
+            "commit message"
+        } else {
+            "commit messages"
+        };
 
-        prompt.push_str("Follow the Conventional Commits specification (https://www.conventionalcommits.org/):\n");
-        prompt.push_str("- Format: type(scope): subject\n");
+        let mut prompt = format!("Generate {count} {msg_word} for the following diff.\n");
+        if count > 1 {
+            prompt.push_str("Each message should describe the same change in a different style or wording. Do not split changes into separate messages.\n");
+        }
+        prompt.push('\n');
+
+        prompt.push_str("Rules:\n");
+        prompt.push_str("- Follow Conventional Commits: type(scope): subject\n");
         prompt.push_str(
-            "- Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert\n",
+            "- Valid types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert\n",
         );
-        prompt.push_str("- Keep the subject concise (under 72 characters)\n");
-        prompt.push_str("- Use imperative mood (\"add\" not \"added\")\n\n");
+        prompt.push_str("- Scope is optional but encouraged\n");
+        prompt.push_str(
+            "- Subject must be under 72 characters, imperative mood (\"add\" not \"added\")\n",
+        );
+        prompt.push_str("- Describe only what the diff changes, not unchanged code\n");
+        prompt.push_str("- Name specific identifiers when they are the point of the change (e.g. a new type, renamed variable, extracted function)\n\n");
 
-        prompt.push_str(&format!("Branch name: {branch_name}\n\n"));
+        prompt.push_str("Output format:\n");
+        if count > 1 {
+            prompt.push_str("- One message per line, numbered (1. type(scope): subject)\n");
+        } else {
+            prompt.push_str("- A single line: type(scope): subject\n");
+        }
+        prompt.push_str("- No markdown, no backticks, no bold/italic, no quotes\n");
+        prompt.push_str("- No preamble, no explanation, no extra text\n");
+        prompt.push_str("- Bare text only\n\n");
 
-        // Add last commit titles as real-world examples
+        prompt.push_str("Diff:\n");
+        prompt.push_str(diff);
+        prompt.push_str("\n\n");
+
+        prompt.push_str(&format!("Branch: {branch_name}\n"));
+
         if !last_commit_titles.is_empty() {
-            prompt.push_str(
-                "Here are the last few commit messages from this repository as examples:\n",
-            );
+            prompt.push_str("Recent commits in this repo:\n");
             for title in last_commit_titles {
                 prompt.push_str(&format!("- {title}\n"));
             }
-            prompt.push('\n');
         }
 
         if let Some(instructions) = additional_instructions {
-            prompt.push_str(&format!("Additional context: {instructions}\n\n"));
+            prompt.push_str(&format!("\nAdditional context: {instructions}\n"));
         }
-
-        prompt.push_str("Diff:\n```\n");
-        prompt.push_str(diff);
-        prompt.push_str("\n```\n\n");
-
-        prompt.push_str(&format!(
-            "Provide exactly {count} alternative commit message(s) in the format 'type(scope): subject', numbered if more than one."
-        ));
 
         prompt
     }
@@ -181,12 +195,12 @@ mod tests {
         let prompt = generator.build_prompt(diff, branch_name, count, instructions, &[]);
 
         // Check that all required components are in the prompt
-        assert!(prompt.contains("Generate 2 alternative commit message(s)"));
+        assert!(prompt.contains("Generate 2 commit messages"));
         assert!(prompt.contains("Each message should describe the same change"));
-        assert!(prompt.contains("Branch name: feature/user-auth"));
+        assert!(prompt.contains("Branch: feature/user-auth"));
         assert!(prompt.contains("Additional context: Focus on security improvements"));
         assert!(prompt.contains("fn new_function() {}"));
-        assert!(prompt.contains("Follow the Conventional Commits specification"));
+        assert!(prompt.contains("Conventional Commits"));
     }
 
     #[test]
@@ -197,11 +211,11 @@ mod tests {
         let prompt = generator.build_prompt("some diff", "main", 1, None, &[]);
 
         // Check prompt structure is correct
-        assert!(prompt.contains("Generate 1 alternative commit message"));
-        assert!(prompt.contains("Each message should describe the same change"));
-        assert!(prompt.contains("Branch name: main"));
+        assert!(prompt.contains("Generate 1 commit message"));
+        assert!(!prompt.contains("Each message should describe the same change"));
+        assert!(prompt.contains("Branch: main"));
         assert!(!prompt.contains("Additional context:"));
-        assert!(prompt.contains("Provide exactly 1 alternative commit message"));
+        assert!(prompt.contains("A single line: type(scope): subject"));
     }
 
     #[test]
@@ -368,12 +382,12 @@ mod tests {
         assert_eq!(calls.len(), 1);
 
         let prompt = &calls[0];
-        assert!(prompt.contains("Generate 3 alternative commit message(s)"));
+        assert!(prompt.contains("Generate 3 commit messages"));
         assert!(prompt.contains("Each message should describe the same change"));
-        assert!(prompt.contains("Branch name: feature/test"));
+        assert!(prompt.contains("Branch: feature/test"));
         assert!(prompt.contains("Additional context: test instructions"));
         assert!(prompt.contains("test diff"));
-        assert!(prompt.contains("Provide exactly 3 alternative commit message(s)"));
+        assert!(prompt.contains("One message per line, numbered"));
     }
 
     #[test]
@@ -384,7 +398,7 @@ mod tests {
         // Test with various additional instructions
         let with_instruction =
             generator.build_prompt("diff", "branch", 1, Some("Test instruction"), &[]);
-        assert!(with_instruction.contains("Additional context: Test instruction\n\n"));
+        assert!(with_instruction.contains("Additional context: Test instruction\n"));
 
         // Test with special characters in instructions
         let with_special_chars = generator.build_prompt(
@@ -394,11 +408,11 @@ mod tests {
             Some("Test: with! special* chars?"),
             &[],
         );
-        assert!(with_special_chars.contains("Additional context: Test: with! special* chars?\n\n"));
+        assert!(with_special_chars.contains("Additional context: Test: with! special* chars?\n"));
 
         // Test with empty string instruction (should still include the header)
         let with_empty = generator.build_prompt("diff", "branch", 1, Some(""), &[]);
-        assert!(with_empty.contains("Additional context: \n\n"));
+        assert!(with_empty.contains("Additional context: \n"));
     }
 
     #[test]
@@ -500,7 +514,7 @@ mod tests {
         let prompt = generator.build_prompt("diff", "branch", 1, Some(instructions), &[]);
 
         // Verify the exact formatted string that would be created by that line
-        let expected_format = format!("Additional context: {instructions}\n\n");
+        let expected_format = format!("\nAdditional context: {instructions}\n");
         assert!(prompt.contains(&expected_format));
     }
 
