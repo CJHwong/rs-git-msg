@@ -135,6 +135,10 @@ impl Repository {
                 }
 
                 let mut options = DiffOptions::new();
+                // Override c/ and i/ prefixes that diff_tree_to_index uses.
+                // LLMs misinterpret these as directory names.
+                options.old_prefix("a");
+                options.new_prefix("b");
                 match alg {
                     DiffAlg::Patience => {
                         options.patience(true);
