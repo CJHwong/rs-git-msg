@@ -321,6 +321,50 @@ When adding new features, please follow these guidelines for tests:
 3. **Test Edge Cases**: Include tests for error conditions and edge cases
 4. **Test Public API**: Ensure all public functions and methods have tests
 
+### Prompt Quality Evaluation
+
+The `evals/` directory contains an automated [promptfoo](https://www.promptfoo.dev/) evaluation suite that tests the quality of generated commit messages using LLM-as-judge and deterministic assertions.
+
+#### What it tests
+
+9 curated diff scenarios covering:
+
+| # | Scenario | Key assertion |
+|---|----------|---------------|
+| 1 | Docs-only (add docstring) | Type must be `docs` |
+| 2 | Bug fix (off-by-one) | Type must be `fix` |
+| 3 | New feature (add function) | Must name the new function |
+| 4 | Refactor (rename variable) | Must describe rename, not logic change |
+| 5 | Multi-file (config + code) | Must mention the new functionality |
+| 6 | Large refactor (extract function, n=3) | All 3 messages about the same change |
+| 7 | Source + test combo | Type must be `feat`, not `test` |
+| 8 | Noisy diff (whitespace + real fix) | Must surface the real change |
+| 9 | Rust-specific (error enum, Option→Result) | Must name specific identifiers |
+
+Every scenario is checked against shared format assertions (conventional commit pattern, no markdown, subject length ≤72 chars, imperative mood, no preamble) plus scenario-specific semantic assertions judged by GPT-4o-mini.
+
+#### Running the evaluation
+
+```bash
+# Prerequisites:
+#   - Ollama running locally with the target model pulled
+#   - OPENAI_API_KEY set (used by the judge model)
+#   - promptfoo installed: npm install -g promptfoo
+
+cd evals && promptfoo eval
+```
+
+View results in the browser:
+
+```bash
+promptfoo view
+```
+
+#### Files
+
+- `evals/promptfooconfig.yaml` — test scenarios, providers, and assertions
+- `evals/prompt.txt` — Nunjucks template mirroring `build_prompt()` in `src/commit.rs`
+
 ## Contributing
 
 Contributions are welcome! Please feel free to submit a Pull Request.

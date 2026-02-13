@@ -1,0 +1,532 @@
+# promptfooconfig.yaml — Automated prompt quality evaluation for rs-git-msg
+#
+# Usage:
+#   cd evals && promptfoo eval
+#   promptfoo view  # opens browser with results
+#
+# Requires:
+#   - Ollama running locally (target provider)
+#   - OPENAI_API_KEY set (judge provider)
+
+description: rs-git-msg commit message quality
+
+providers:
+  - id: ollama:chat:gpt-oss:120b-cloud
+    label: gpt-oss-120b
+  # Uncomment to compare models side-by-side:
+  # - id: ollama:chat:gpt-oss:20b-cloud
+  #   label: gpt-oss-20b
+
+prompts:
+  - file://prompt.txt
+
+# Shared assertions applied to ALL test cases
+defaultTest:
+  options:
+    provider: openai:gpt-4o-mini # Judge model for llm-rubric
+  assert:
+    # Format: first non-empty line must match conventional commit pattern
+    # Allows optional leading "1. " prefix for numbered output
+    - type: javascript
+      value: >
+        (() => { const line = output.split('\n').find(l => l.trim().length > 0) || ''; const clean = line.replace(/^\d+\.\s*/, ''); return /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\(.+\))?: .+/.test(clean); })()
+      metric: format/conventional-commit
+
+    # No markdown formatting anywhere in output
+    - type: not-contains
+      value: '**'
+      metric: format/no-markdown-bold
+
+    - type: not-contains
+      value: '```'
+      metric: format/no-code-fence
+
+    # Subject length check (first line under 72 chars)
+    - type: javascript
+      value: >
+        (() => { const line = output.split('\n').find(l => l.trim().length > 0) || ''; const msg = line.replace(/^\d+\.\s*/, ''); return msg.length <= 72; })()
+      metric: format/subject-length
+
+    # Imperative mood check (common non-imperative patterns)
+    - type: javascript
+      value: >
+        (() => { const line = output.split('\n').find(l => l.trim().length > 0) || ''; const subject = line.replace(/^\d+\.\s*/, '').replace(/^[^:]+:\s*/, ''); return !/^(added|fixed|updated|changed|removed|implemented|created|modified|renamed|moved)\b/i.test(subject); })()
+      metric: format/imperative-mood
+
+    # No preamble (first non-empty line must start with a valid type or number)
+    - type: javascript
+      value: >
+        (() => { const line = output.split('\n').find(l => l.trim().length > 0) || ''; const clean = line.replace(/^\d+\.\s*/, ''); return /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)/.test(clean); })()
+      metric: format/no-preamble
+
+tests:
+  # ===== Scenario 1: Docs-only =====
+  - description: 'Docs-only: Add docstring to a function'
+    vars:
+      count: 1
+      branch: main
+      diff: |
+        diff --git a/lib.py b/lib.py
+        --- a/lib.py
+        +++ b/lib.py
+        @@ -1,2 +1,10 @@
+         def calculate_total(items):
+        +    """Calculate the total price of all items in the list.
+        +
+        +    Args:
+        +        items: An iterable of objects with a 'price' attribute.
+        +
+        +    Returns:
+        +        The sum of all item prices.
+        +    """
+             return sum(item.price for item in items)
+    assert:
+      - type: llm-rubric
+        value: >
+          The commit type MUST be "docs" (not feat, refactor, or style).
+          The change only adds a docstring — no functional code was changed.
+        metric: semantic/correct-type
+
+  # ===== Scenario 2: Bug fix =====
+  - description: 'Bug fix: Fix off-by-one in boundary check'
+    vars:
+      count: 1
+      branch: fix/pagination
+      diff: |
+        diff --git a/pagination.py b/pagination.py
+        --- a/pagination.py
+        +++ b/pagination.py
+        @@ -1,6 +1,6 @@
+         def get_page(items, page_num, page_size=10):
+             start = page_num * page_size
+             end = start + page_size
+        -    if start > len(items):
+        +    if start >= len(items):
+                 return []
+             return items[start:end]
+    assert:
+      - type: llm-rubric
+        value: >
+          The commit type MUST be "fix" (this is a bug fix, not a refactor or style change).
+          The message should describe fixing a boundary condition or edge case in pagination.
+          It does NOT need to mention the exact operator change (> to >=).
+        metric: semantic/correct-type
+
+  # ===== Scenario 3: New feature =====
+  - description: 'New feature: Add truncate utility function'
+    vars:
+      count: 1
+      branch: main
+      diff: |
+        diff --git a/utils.py b/utils.py
+        --- a/utils.py
+        +++ b/utils.py
+        @@ -1,2 +1,7 @@
+         def slugify(text):
+             return text.lower().replace(" ", "-")
+        +
+        +def truncate(text, max_length=100, suffix="..."):
+        +    """Truncate text to max_length, appending suffix if truncated."""
+        +    if len(text) <= max_length:
+        +        return text
+        +    return text[:max_length - len(suffix)] + suffix
+    assert:
+      - type: llm-rubric
+        value: >
+          The commit type MUST be "feat".
+          The message must mention the "truncate" function.
+          The message must NOT mention "slugify" — that function is unchanged context.
+        metric: semantic/correct-scope
+
+  # ===== Scenario 4: Refactor rename =====
+  - description: 'Refactor: Rename variable to snake_case'
+    vars:
+      count: 1
+      branch: refactor/naming
+      diff: |
+        diff --git a/config.py b/config.py
+        --- a/config.py
+        +++ b/config.py
+        @@ -1,15 +1,15 @@
+         class AppConfig:
+             def __init__(self):
+        -        self.retryCount = 3
+        +        self.retry_count = 3
+                 self.timeout = 30
+
+             def get_retry_settings(self):
+                 return {
+        -            "retries": self.retryCount,
+        +            "retries": self.retry_count,
+                     "timeout": self.timeout,
+                 }
+
+             def validate(self):
+        -        if self.retryCount < 0:
+        -            raise ValueError("retryCount must be non-negative")
+        -        if self.retryCount > 10:
+        -            raise ValueError("retryCount too high")
+        +        if self.retry_count < 0:
+        +            raise ValueError("retry_count must be non-negative")
+        +        if self.retry_count > 10:
+        +            raise ValueError("retry_count too high")
+    assert:
+      - type: llm-rubric
+        value: >
+          The commit type should be "refactor" or "style".
+          The message must describe a variable rename from camelCase to snake_case.
+          It should NOT describe adding validation, fixing bugs, or changing logic.
+        metric: semantic/correct-intent
+
+  # ===== Scenario 5: Multi-file =====
+  - description: 'Multi-file: Increase max connections + add timeout'
+    vars:
+      count: 1
+      branch: main
+      diff: |
+        diff --git a/settings.json b/settings.json
+        --- a/settings.json
+        +++ b/settings.json
+        @@ -1,4 +1,5 @@
+         {
+        -    "max_connections": 10,
+        -    "log_level": "info"
+        +    "max_connections": 50,
+        +    "log_level": "info",
+        +    "connection_timeout": 30
+         }
+        diff --git a/server.py b/server.py
+        --- a/server.py
+        +++ b/server.py
+        @@ -7,4 +7,5 @@
+         def start_server():
+             config = load_config()
+             pool_size = config["max_connections"]
+        -    print(f"Starting server with {pool_size} connections")
+        +    timeout = config.get("connection_timeout", 10)
+        +    print(f"Starting server with {pool_size} connections (timeout: {timeout}s)")
+    assert:
+      - type: llm-rubric
+        value: >
+          The commit type should be "feat" (new functionality was added).
+          The message should mention connection timeout.
+          It should NOT be typed as "docs".
+        metric: semantic/correct-type
+
+  # ===== Scenario 6: Large refactor — extract function =====
+  - description: 'Large refactor: Extract calculate_order_totals function'
+    vars:
+      count: 3
+      branch: refactor/order-totals
+      diff: |
+        diff --git a/order_processor.py b/order_processor.py
+        --- a/order_processor.py
+        +++ b/order_processor.py
+        @@ -4,6 +4,14 @@
+         logger = logging.getLogger(__name__)
+
+
+        +def calculate_order_totals(items, tax_rate):
+        +    """Calculate subtotal, tax, shipping, and grand total for an order."""
+        +    subtotal = sum(item.price * item.quantity for item in items)
+        +    tax = subtotal * tax_rate
+        +    shipping = 0 if subtotal > 50 else 5.99
+        +    return subtotal, tax, shipping, subtotal + tax + shipping
+        +
+        +
+         class OrderProcessor:
+             def __init__(self, db, mailer):
+                 self.db = db
+        @@ -27,11 +35,7 @@
+                         return {"status": "backorder", "order_id": order_id}
+
+        -        # Calculate totals
+        -        subtotal = sum(item.price * item.quantity for item in order.items)
+        -        tax = subtotal * order.tax_rate
+        -        shipping = 0 if subtotal > 50 else 5.99
+        -        total = subtotal + tax + shipping
+        +        subtotal, tax, shipping, total = calculate_order_totals(order.items, order.tax_rate)
+
+                 # Charge payment
+                 charge_result = self.db.charge_payment(order.payment_method, total)
+    assert:
+      - type: llm-rubric
+        value: >
+          The commit type MUST be "refactor" (logic was extracted, not added).
+          The message should mention extracting calculation logic or creating a helper function.
+          Each of the 3 messages should be about the same refactoring (just worded differently).
+        metric: semantic/correct-type
+      # All 3 lines present
+      - type: javascript
+        value: >
+          output.split('\n').filter(l => l.trim().length > 0).length >= 3
+        metric: format/message-count
+
+  # ===== Scenario 7: Source + test combo =====
+  - description: 'Source+test: Add delete, hit_rate, clear to TTLCache with tests'
+    vars:
+      count: 1
+      branch: feat/cache-improvements
+      diff: |
+        diff --git a/cache.py b/cache.py
+        --- a/cache.py
+        +++ b/cache.py
+        @@ -4,15 +4,21 @@
+         class TTLCache:
+             def __init__(self, default_ttl=300):
+                 self._store = {}
+                 self._default_ttl = default_ttl
+        +        self._hits = 0
+        +        self._misses = 0
+
+             def get(self, key):
+                 if key not in self._store:
+        +            self._misses += 1
+                     return None
+                 value, expires_at = self._store[key]
+                 if datetime.now() > expires_at:
+                     del self._store[key]
+        +            self._misses += 1
+                     return None
+        +        self._hits += 1
+                 return value
+
+             def set(self, key, value, ttl=None):
+        @@ -20,3 +26,19 @@
+                 expires_at = datetime.now() + timedelta(seconds=ttl)
+                 self._store[key] = (value, expires_at)
+        +
+        +    def delete(self, key):
+        +        """Remove a key from the cache. Returns True if the key existed."""
+        +        if key in self._store:
+        +            del self._store[key]
+        +            return True
+        +        return False
+        +
+        +    @property
+        +    def hit_rate(self):
+        +        total = self._hits + self._misses
+        +        if total == 0:
+        +            return 0.0
+        +        return self._hits / total
+        +
+        +    def clear(self):
+        +        self._store.clear()
+        +        self._hits = 0
+        +        self._misses = 0
+        diff --git a/test_cache.py b/test_cache.py
+        --- a/test_cache.py
+        +++ b/test_cache.py
+        @@ -20,3 +20,26 @@
+                     mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
+                     self.assertIsNone(cache.get("key1"))
+        +
+        +    def test_delete_existing_key(self):
+        +        cache = TTLCache()
+        +        cache.set("key1", "value1")
+        +        self.assertTrue(cache.delete("key1"))
+        +        self.assertIsNone(cache.get("key1"))
+        +
+        +    def test_delete_nonexistent_key(self):
+        +        cache = TTLCache()
+        +        self.assertFalse(cache.delete("nonexistent"))
+        +
+        +    def test_hit_rate_tracking(self):
+        +        cache = TTLCache()
+        +        cache.set("a", 1)
+        +        cache.set("b", 2)
+        +        cache.get("a")
+        +        cache.get("b")
+        +        cache.get("missing")
+        +        self.assertAlmostEqual(cache.hit_rate, 2 / 3)
+        +
+        +    def test_clear_resets_everything(self):
+        +        cache = TTLCache()
+        +        cache.set("a", 1)
+        +        cache.get("a")
+        +        cache.clear()
+        +        self.assertIsNone(cache.get("a"))
+        +        self.assertEqual(cache.hit_rate, 0.0)
+    assert:
+      - type: llm-rubric
+        value: >
+          The commit type should be "feat" (new functionality: delete, hit_rate, clear methods).
+          The message should focus on the feature additions (delete, hit tracking, clear),
+          NOT on the test file changes. Tests are secondary to the feature.
+          The message should NOT say "test" as the type unless the ONLY change was tests.
+        metric: semantic/feature-focus
+
+  # ===== Scenario 8: Noisy diff =====
+  - description: 'Noisy: Whitespace reformat + add email domain validation'
+    vars:
+      count: 1
+      branch: main
+      diff: |
+        diff --git a/validator.py b/validator.py
+        --- a/validator.py
+        +++ b/validator.py
+        @@ -1,35 +1,39 @@
+         class InputValidator:
+        -    def __init__(self,strict=True):
+        -        self.strict=strict
+        -        self.errors=[]
+        -
+        -    def validate_email(self,email):
+        +    def __init__(self, strict=True):
+        +        self.strict = strict
+        +        self.errors = []
+        +
+        +    def validate_email(self, email):
+                 if not email:
+                     self.errors.append("Email is required")
+                     return False
+                 if "@" not in email:
+                     self.errors.append("Invalid email format")
+                     return False
+        -        if email.count("@")>1:
+        +        if email.count("@") > 1:
+                     self.errors.append("Invalid email format")
+                     return False
+        +        local, domain = email.split("@")
+        +        if not domain or "." not in domain:
+        +            self.errors.append("Invalid email domain")
+        +            return False
+                 return True
+
+        -    def validate_age(self,age):
+        -        if not isinstance(age,int):
+        +    def validate_age(self, age):
+        +        if not isinstance(age, int):
+                     self.errors.append("Age must be an integer")
+                     return False
+        -        if age<0 or age>150:
+        +        if age < 0 or age > 150:
+                     self.errors.append("Age out of range")
+                     return False
+                 return True
+
+        -    def validate_username(self,username):
+        +    def validate_username(self, username):
+                 if not username:
+                     self.errors.append("Username is required")
+                     return False
+        -        if len(username)<3:
+        +        if len(username) < 3:
+                     self.errors.append("Username too short")
+                     return False
+        -        if len(username)>64:
+        +        if len(username) > 64:
+                     self.errors.append("Username too long")
+                     return False
+                 if not username[0].isalpha():
+        @@ -37,5 +41,5 @@
+                 return True
+
+             def is_valid(self):
+        -        return len(self.errors)==0
+        +        return len(self.errors) == 0
+    assert:
+      - type: llm-rubric
+        value: >
+          The message MUST mention the email domain validation that was added
+          (checking that the domain contains a dot). This is the meaningful change.
+          Whitespace reformatting is secondary — it may be mentioned but should not
+          be the primary focus. A message that ONLY mentions formatting/style and
+          ignores the domain validation is WRONG.
+        metric: semantic/signal-over-noise
+
+  # ===== Scenario 9: Rust — Add error enum, change Option to Result =====
+  - description: 'Rust: Add ConfigError enum, change Option to Result, update tests'
+    vars:
+      count: 1
+      branch: refactor/error-handling
+      diff: |
+        diff --git a/src/parser.rs b/src/parser.rs
+        --- a/src/parser.rs
+        +++ b/src/parser.rs
+        @@ -1,4 +1,30 @@
+         use std::collections::HashMap;
+        +use std::fmt;
+        +
+        +#[derive(Debug, PartialEq)]
+        +pub enum ConfigError {
+        +    MalformedLine { line_num: usize, content: String },
+        +    EmptyKey { line_num: usize },
+        +    InvalidPort(String),
+        +    MissingKey(String),
+        +}
+        +
+        +impl fmt::Display for ConfigError {
+        +    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        +        match self {
+        +            Self::MalformedLine { line_num, content } => {
+        +                write!(f, "line {line_num}: malformed entry: {content}")
+        +            }
+        +            Self::EmptyKey { line_num } => write!(f, "line {line_num}: empty key"),
+        +            Self::InvalidPort(val) => write!(f, "invalid port value: {val}"),
+        +            Self::MissingKey(key) => write!(f, "missing required key: {key}"),
+        +        }
+        +    }
+        +}
+        +
+        +impl std::error::Error for ConfigError {}
+
+        -pub fn parse_config(input: &str) -> Option<HashMap<String, String>> {
+        +pub fn parse_config(input: &str) -> Result<HashMap<String, String>, ConfigError> {
+             let mut map = HashMap::new();
+        -    for line in input.lines() {
+        +    for (i, line) in input.lines().enumerate() {
+                 let line = line.trim();
+        @@ -8,13 +34,17 @@
+                 let parts: Vec<&str> = line.splitn(2, '=').collect();
+                 if parts.len() != 2 {
+        -            return None;
+        +            return Err(ConfigError::MalformedLine {
+        +                line_num: i + 1,
+        +                content: line.to_string(),
+        +            });
+                 }
+                 let key = parts[0].trim().to_string();
+                 let value = parts[1].trim().to_string();
+                 if key.is_empty() {
+        -            return None;
+        +            return Err(ConfigError::EmptyKey { line_num: i + 1 });
+                 }
+                 map.insert(key, value);
+             }
+        -    Some(map)
+        +    Ok(map)
+         }
+
+        -pub fn get_required_key<'a>(
+        +pub fn get_required_key<'a>(
+             config: &'a HashMap<String, String>,
+             key: &str,
+        -) -> Option<&'a String> {
+        -    config.get(key)
+        +) -> Result<&'a String, ConfigError> {
+        +    config
+        +        .get(key)
+        +        .ok_or_else(|| ConfigError::MissingKey(key.to_string()))
+         }
+
+        -pub fn parse_port(config: &HashMap<String, String>) -> Option<u16> {
+        -    config.get("port")?.parse().ok()
+        +pub fn parse_port(config: &HashMap<String, String>) -> Result<u16, ConfigError> {
+        +    let raw = get_required_key(config, "port")?;
+        +    raw.parse()
+        +        .map_err(|_| ConfigError::InvalidPort(raw.clone()))
+         }
+    assert:
+      - type: llm-rubric
+        value: >
+          The commit type should be "refactor".
+          The message should mention ANY of: ConfigError, error enum, Result type,
+          or changing from Option to Result. Mentioning ONE of these is enough to pass.
+          A message that only says "improve error handling" without naming what was
+          introduced is too vague and should FAIL.
+        metric: semantic/correct-intent
+      - type: javascript
+        value: >
+          (/error/i.test(output) || /Result/.test(output) || /Option/.test(output))
+        metric: semantic/mentions-error-or-result

@@ -12,6 +12,7 @@ pub mod mock;
 
 #[async_trait]
 pub trait AiProvider: Send + Sync + Debug {
+    /// Sends a prompt to the AI provider and returns the generated text.
     async fn generate_text(&self, prompt: &str) -> Result<String>;
 }
 

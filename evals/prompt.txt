@@ -1,0 +1,27 @@
+Generate {{count}} {% if count == 1 %}commit message{% else %}commit messages{% endif %} for the following diff.
+{% if count > 1 %}Each message should describe the same change in a different style or wording. Do not split changes into separate messages.
+{% endif %}
+
+Rules:
+- Follow Conventional Commits: type(scope): subject
+- Valid types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert
+- Scope is optional but encouraged
+- Subject must be under 72 characters, imperative mood ("add" not "added")
+- Describe only what the diff changes, not unchanged code
+- Name specific identifiers when they are the point of the change (e.g. a new type, renamed variable, extracted function)
+
+Output format:
+{% if count > 1 %}- One message per line, numbered (1. type(scope): subject)
+{% else %}- A single line: type(scope): subject
+{% endif %}- No markdown, no backticks, no bold/italic, no quotes
+- No preamble, no explanation, no extra text
+- Bare text only
+
+Diff:
+{{diff}}
+
+Branch: {{branch}}
+{% if recent_commits %}
+Recent commits in this repo:
+{% for commit in recent_commits %}- {{commit}}
+{% endfor %}{% endif %}
