@@ -85,9 +85,16 @@ struct Args {
 async fn main() -> Result<()> {
     let args = Args::parse();
 
-    let api_key = args
-        .api_key
-        .or_else(|| std::env::var("RS_GIT_MSG_API_KEY").ok());
+    let api_key = args.api_key.or_else(|| {
+        if let Ok(key) = std::env::var("GEMINI_API_KEY") {
+            return Some(key);
+        }
+        if let Ok(key) = std::env::var("RS_GIT_MSG_API_KEY") {
+            eprintln!("Warning: RS_GIT_MSG_API_KEY is deprecated, use GEMINI_API_KEY instead");
+            return Some(key);
+        }
+        None
+    });
 
     if args.numbers < 1 || args.numbers > 5 {
         eprintln!("Error: Number of messages must be between 1 and 5");

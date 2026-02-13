@@ -196,7 +196,8 @@ If you prefer to manually configure lazygit without running the setup script:
 
 ## Environment Variables
 
-- `RS_GIT_MSG_API_KEY`: Set your API key for OpenAI or Gemini
+- `GEMINI_API_KEY`: Set your API key for Gemini (also used for OpenAI if no key is passed via `-k`)
+- `RS_GIT_MSG_API_KEY`: **Deprecated.** Use `GEMINI_API_KEY` instead. Still works but emits a warning.
 
 ## AI Provider Setup
 
@@ -217,13 +218,13 @@ If you prefer to manually configure lazygit without running the setup script:
 To use the Gemini provider, you need to:
 
 1. Obtain an API key from [Google AI Studio](https://aistudio.google.com/).
-2. Set the `RS_GIT_MSG_API_KEY` environment variable with your Gemini API key.
+2. Set the `GEMINI_API_KEY` environment variable with your Gemini API key.
 3. Use the `--provider gemini` flag when running `rs-git-msg`.
 
 Example:
 
 ```bash
-export RS_GIT_MSG_API_KEY="YOUR_GEMINI_API_KEY"
+export GEMINI_API_KEY="your-api-key-here"
 rs-git-msg --provider gemini
 ```
 

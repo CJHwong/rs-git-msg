@@ -84,18 +84,14 @@ impl AiProvider for GeminiProvider {
 
         let json: Value = serde_json::from_str(&text)?;
 
-        if let Some(candidates) = json.get("candidates").and_then(Value::as_array) {
-            if let Some(candidate) = candidates.first() {
-                if let Some(content) = candidate.get("content") {
-                    if let Some(parts) = content.get("parts").and_then(Value::as_array) {
-                        if let Some(part) = parts.first() {
-                            if let Some(text) = part.get("text").and_then(Value::as_str) {
-                                return Ok(text.to_string());
-                            }
-                        }
-                    }
-                }
-            }
+        if let Some(candidates) = json.get("candidates").and_then(Value::as_array)
+            && let Some(candidate) = candidates.first()
+            && let Some(content) = candidate.get("content")
+            && let Some(parts) = content.get("parts").and_then(Value::as_array)
+            && let Some(part) = parts.first()
+            && let Some(text) = part.get("text").and_then(Value::as_str)
+        {
+            return Ok(text.to_string());
         }
 
         if let Some(error) = json.get("error") {
@@ -114,18 +110,14 @@ mod tests {
     fn extract_content_from_response(json_str: &str) -> Result<String> {
         let json: Value = serde_json::from_str(json_str)?;
 
-        if let Some(candidates) = json.get("candidates").and_then(Value::as_array) {
-            if let Some(candidate) = candidates.first() {
-                if let Some(content) = candidate.get("content") {
-                    if let Some(parts) = content.get("parts").and_then(Value::as_array) {
-                        if let Some(part) = parts.first() {
-                            if let Some(text) = part.get("text").and_then(Value::as_str) {
-                                return Ok(text.to_string());
-                            }
-                        }
-                    }
-                }
-            }
+        if let Some(candidates) = json.get("candidates").and_then(Value::as_array)
+            && let Some(candidate) = candidates.first()
+            && let Some(content) = candidate.get("content")
+            && let Some(parts) = content.get("parts").and_then(Value::as_array)
+            && let Some(part) = parts.first()
+            && let Some(text) = part.get("text").and_then(Value::as_str)
+        {
+            return Ok(text.to_string());
         }
 
         if let Some(error) = json.get("error") {
