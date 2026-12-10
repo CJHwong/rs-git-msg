@@ -27,7 +27,7 @@ pub fn create_provider(
             let base_url = api_url.unwrap_or("https://generativelanguage.googleapis.com");
             Ok(Box::new(GeminiProvider::new(
                 base_url, model, api_key, verbose,
-            )))
+            )?))
         }
     }
 }
