@@ -5,60 +5,57 @@ on:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+*'
 
-# Add permissions required for creating releases and uploading assets
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  create-release:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v3
-      
-      - name: Create GitHub Release
-        id: create_release
-        uses: softprops/action-gh-release@v1
-        with:
-          name: Release ${{ github.ref_name }}
-          draft: false
-          prerelease: false
-          generate_release_notes: true
-
-  build-and-upload:
-    needs: create-release
-    name: Build and upload for ${{ matrix.os }}
+  build:
+    name: Build for ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         include:
           - os: ubuntu-latest
-            artifact_name: rs-git-msg
             asset_name: rs-git-msg-linux-amd64
-          - os: macos-latest
-            artifact_name: rs-git-msg
+          - os: macos-15-intel
             asset_name: rs-git-msg-macos-amd64
-
     steps:
-    - uses: actions/checkout@v3
-    
-    - name: Install stable toolchain
-      uses: actions-rs/toolchain@v1
-      with:
-        profile: minimal
-        toolchain: stable
-        override: true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Build release binary
+        env:
+          ASSET: ${{ matrix.asset_name }}
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo +stable build --locked --release
+          cp target/release/rs-git-msg "$ASSET"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ matrix.asset_name }}
+          path: ${{ matrix.asset_name }}
+          if-no-files-found: error
 
-    - name: Build release binary
-      uses: actions-rs/cargo@v1
-      with:
-        command: build
-        args: --release
-
-    - name: Rename binary for upload
-      run: |
-        cp ./target/release/${{ matrix.artifact_name }} ./target/release/${{ matrix.asset_name }}
-
-    - name: Upload Release Asset
-      uses: softprops/action-gh-release@v1
-      with:
-        files: ./target/release/${{ matrix.asset_name }}
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: rs-git-msg-*-amd64
+          path: assets
+          merge-multiple: true
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          assets=(assets/rs-git-msg-linux-amd64 assets/rs-git-msg-macos-amd64)
+          if gh release view "$TAG" >/dev/null; then
+            gh release upload "$TAG" "${assets[@]}" --clobber
+          else
+            gh release create "$TAG" "${assets[@]}" --verify-tag --generate-notes --title "Release $TAG"
+          fi
